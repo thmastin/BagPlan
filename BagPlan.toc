@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: BagPlan
+## Notes: Paste a plan, then run one bag, bank, vendor, delete or mail action per click
+## Version: 0.1.0
+## SavedVariables: BagPlanDB
+
+BagPlanCore.lua
+BagPlan.lua
