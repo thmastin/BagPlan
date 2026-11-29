@@ -1,8 +1,13 @@
 ## Interface: 16001
 ## Title: BagPlan
-## Notes: Paste a plan, then run one bag, bank, vendor, delete or mail action per click
-## Version: 0.1.0
+## Notes: Paste a plan, then run bag, bank, vendor, delete and mail actions with verified clicks
+## Version: 0.2.0
 ## SavedVariables: BagPlanDB
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 
 BagPlanCore.lua
 BagPlan.lua
