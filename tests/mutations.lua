@@ -52,12 +52,18 @@ local mutations = {
   "tostring(expected.bank), bags, tostring(bank)), move.action", "tostring(expected.bank), bags, tostring(bank)), check.action" },
  { "BagPlan.lua", "destination free-slot limit ignored",
   "        if tracker.empty <= 0 then return false end", "        if false then return false end" },
- { "BagPlan.lua", "MAIL split attaches the whole stack",
-  "if not PickUpExactly(attachment.stack, attachment.amount) then", "if not PickUpExactly(attachment.stack) then" },
- { "BagPlan.lua", "MAIL attach expects the whole stack count",
-  "count = attachment.amount }", "count = attachment.stack.count }" },
- { "BagPlanCore.lua", "MAIL planner attaches the whole stack for a split",
-  "local count = kind == \"split\" and amount or stack.count", "local count = stack.count" },
+ { "multi", "MAIL partial split onto the attachment in the attach click (0.2 behavior)", {
+  { "BagPlanCore.lua",
+   "if kind == \"split\" then return { split = { stack = stack, amount = amount, lineIndex = line.index } } end\n            used[stack] = true\n            attachments[#attachments + 1] = { stack = stack, lineIndex = line.index }\n            perLine[line.index] = (perLine[line.index] or 0) + stack.count\n            remaining = remaining - stack.count",
+   "local count = kind == \"split\" and amount or stack.count\n            used[stack] = true\n            attachments[#attachments + 1] = { stack = stack, amount = count, lineIndex = line.index }\n            perLine[line.index] = (perLine[line.index] or 0) + count\n            remaining = remaining - count" },
+  { "BagPlan.lua", "if not PickUpExactly(attachment.stack) then", "if not PickUpExactly(attachment.stack, attachment.amount) then" },
+  { "BagPlan.lua", "count = attachment.stack.count }", "count = attachment.amount }" } } },
+ { "BagPlanCore.lua", "ChooseStack no longer prefers an exact-count stack",
+  "    if exact then return \"whole\", exact end", "    if false then return \"whole\", exact end" },
+ { "BagPlan.lua", "MAIL split skips the free bag slot check",
+  "        if not destBag then\n            FailAction(splitAction", "        if false then\n            FailAction(splitAction" },
+ { "BagPlan.lua", "successful import keeps the pasted text",
+  "    importBox:SetText(\"\")\n    importBox:ClearFocus()", "    -- not cleared" },
  { "BagPlan.lua", "placeholder ignores focus",
   "placeholder:SetShown(importBox:GetText() == \"\" and not importBox:HasFocus())", "placeholder:SetShown(importBox:GetText() == \"\")" },
  { "BagPlan.lua", "clicking the bordered paste area does not focus",
@@ -77,14 +83,18 @@ local mutations = {
 BAGPLAN_EMBEDDED, BAGPLAN_QUIET = true, true
 local caught = 0
 for index, mutation in ipairs(mutations) do
- local file, name, find, replace = mutation[1], mutation[2], mutation[3], mutation[4]
- local original = read(file)
- local first = original:find(find, 1, true)
- assert(first, "mutation " .. index .. " (" .. name .. ") no longer matches " .. file)
- local mutated = original:sub(1, first - 1) .. replace .. original:sub(first + #find)
+ local name = mutation[2]
+ local edits = mutation[1] == "multi" and mutation[3] or { { mutation[1], mutation[3], mutation[4] } }
+ local mutated = {}
+ for _, edit in ipairs(edits) do
+  local file, find, replace = edit[1], edit[2], edit[3]
+  local original = mutated[file] or read(file)
+  local first = original:find(find, 1, true)
+  assert(first, "mutation " .. index .. " (" .. name .. ") no longer matches " .. file)
+  mutated[file] = original:sub(1, first - 1) .. replace .. original:sub(first + #find)
+ end
  BAGPLAN_READ_SOURCE = function(path)
-  if path == file then return mutated end
-  return read(path)
+  return mutated[path] or read(path)
  end
  local ok, result = pcall(dofile, "tests/run.lua")
  local killed = not ok or result.failed > 0

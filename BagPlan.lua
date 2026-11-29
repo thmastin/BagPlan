@@ -618,18 +618,41 @@ local function DoMailAttach(action)
     end
     local result = Core.PlanAttachments(lines, pools, MaxAttachments())
     if result.short then FailAction(plan.actions[result.short], "Not enough unlocked items to mail."); return end
+    if result.split then
+        -- Own click: split into an empty bag slot. The next click attaches the exact stack.
+        local split = result.split
+        local splitAction = plan.actions[split.lineIndex]
+        local destBag, destSlot = FindEmptySlot("bags", split.stack.link)
+        if not destBag then
+            FailAction(splitAction, string.format("No free bag slot to split %d from a stack of %d for mailing. "
+                .. "Free one bag slot and re-import.", split.amount, split.stack.count))
+            return
+        end
+        local record = { action = splitAction, itemID = splitAction.itemID, before = Snapshot({ [splitAction.itemID] = true }),
+            dest = { container = destBag, slot = destSlot, count = split.amount }, prepOnly = true, moved = 0 }
+        record.expectBags = record.before[splitAction.itemID].bags
+        record.expectBank = record.before[splitAction.itemID].bank
+        local ok, problem = pcall(function()
+            if not PickUpExactly(split.stack, split.amount) then error("split did not put the expected item on the cursor", 0) end
+            ContainerCall("PickupContainerItem", destBag, destSlot)
+        end)
+        if not ok then FailAction(splitAction, tostring(problem)); return end
+        record.description = string.format("split %d %s into bag %d slot %d for mailing", split.amount,
+            ItemLabel(splitAction.itemID), destBag, destSlot)
+        SetStatus("Working: " .. record.description .. ". Verifying...", false)
+        StartVerification(record)
+        return
+    end
     local itemIDs, expected = {}, {}
     for _, attachment in ipairs(result.attachments) do itemIDs[attachment.stack.itemID] = true end
     local record = { kind = "attach", action = action, before = Snapshot(itemIDs), recipient = action.recipient,
         perLine = result.perLine, expected = expected }
     local ok, problem = pcall(function()
         for slotIndex, attachment in ipairs(result.attachments) do
-            -- A partial amount is split straight onto the cursor and attached; no bag slot needed.
-            if not PickUpExactly(attachment.stack, attachment.amount) then
-                error("cursor did not hold the expected item while attaching", 0)
-            end
+            -- Whole stacks only: the client attaches the cursor item's whole source stack.
+            if not PickUpExactly(attachment.stack) then error("cursor did not hold the expected item while attaching", 0) end
             ClickSendMailItemButton(slotIndex)
-            expected[slotIndex] = { itemID = attachment.stack.itemID, count = attachment.amount }
+            expected[slotIndex] = { itemID = attachment.stack.itemID, count = attachment.stack.count }
         end
     end)
     if not ok then FailCurrent(tostring(problem)); return end
@@ -933,6 +956,9 @@ local function Import()
     end
     plan, currentIndex = parsed, 1
     plan.actions[1].state = "Current"
+    -- Imported: clear the box for the next paste. A rejected plan keeps its text for fixing.
+    importBox:SetText("")
+    importBox:ClearFocus()
     SetStatus(string.format("Imported %d action(s)%s. Review, then click Do Next.", #plan.actions,
         plan.legacy and " (legacy header)" or ""), false)
     Refresh()

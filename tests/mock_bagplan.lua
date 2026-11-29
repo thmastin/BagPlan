@@ -180,8 +180,11 @@ return function(loadSource)
    local cursor = c.cursor
    assert(cursor and not c.attach[index], "mock: invalid attach")
    if not c.brokenActions then
-    c.attach[index] = cursor
-    c.containers[cursor.bag][cursor.slot].locked = true
+    -- Like the Forever client: the attachment is the cursor item's whole SOURCE stack,
+    -- even when the cursor holds a split of it.
+    local source = c.containers[cursor.bag][cursor.slot]
+    c.attach[index] = { bag = cursor.bag, slot = cursor.slot, itemID = source.itemID, count = source.count }
+    source.locked = true
    end
    c.cursor = nil
   end
