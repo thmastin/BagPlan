@@ -655,6 +655,10 @@ local function OnUpdate()
     if now - check.lastEvent >= SETTLE_SECONDS then
         verified, reason = Verify(check)
         if verified then FinishVerification(check); return end
+        if verified == false and check.kind ~= "send" and now - check.started < TIMEOUT_SECONDS then
+            check.lastReason = reason
+            verified = nil
+        end
         if verified == false then
             if check.reportedError then reason = reason .. "; client error: " .. check.reportedError end
             FailAction(check.action, check.description .. " not confirmed: " .. reason)
@@ -662,7 +666,7 @@ local function OnUpdate()
         end
     end
     if now - check.started >= TIMEOUT_SECONDS then
-        FailAction(check.action, check.description .. " timed out without confirmation.")
+        FailAction(check.action, check.description .. " timed out without confirmation" .. (check.lastReason and (": " .. check.lastReason) or ".") .. (check.reportedError and ("; client error: " .. check.reportedError) or ""))
     end
 end
 

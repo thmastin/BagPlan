@@ -372,6 +372,7 @@ test("verification failure stops the plan", function()
  c.import(plan("DEPOSIT 2589 20", "DEPOSIT 4306 2"))
  c.brokenActions = true
  c.step()
+ c.tick(10)
  assert(c.action(1).state == "Failed" and has(c.status.text, "not confirmed"), tostring(c.status.text))
  assert(c.action(2).state == "Pending" and not c.doNextButton.enabled)
  local calls = c.callCount()
