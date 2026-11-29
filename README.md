@@ -1,6 +1,6 @@
 # BagPlan
 
-BagPlan runs a pasted inventory plan one action per click. Type `/bagplan`, paste a plan, click **Import**, review the preview, then click **Do Next** once for each step. **Skip** passes over the current line and **Cancel** drops the plan. Neither one touches your items.
+BagPlan runs a pasted inventory plan with as few clicks as it can do safely. Type `/bagplan` or click the minimap button, click the bordered box and paste a plan (Ctrl+V), click **Import**, review the preview, then click **Do Next**. **Skip** passes over the current line and **Cancel** drops the plan. Neither one touches your items.
 
 Importing never moves anything, and neither do events. Every inventory action runs inside a Do Next click, and BagPlan checks the result before you can click again.
 
@@ -18,23 +18,31 @@ MAIL 2589 ALL Bankalt      -- mailbox open on the Send Mail tab
 ```
 
 - `<qty>` is a positive whole number. SELL, DELETE and MAIL also accept `ALL`. ALL is counted when the line starts running.
+- A MAIL recipient may include a Forever surname: `MAIL 2589 2 Ledger Oldbeard`.
 - The legacy `GEARX_BANK_PLAN_V1` header is also accepted, but only for DEPOSIT and WITHDRAW. Its `DEPOSIT|id|qty` pipe form works as well.
 - Import checks every line. If any line is bad, nothing is imported and each problem is listed with its line number.
 
 ## How actions run
 
-- **One stack per click.** If a quantity spans several stacks, the line stays current until it is done. Whole stacks go first. A final partial amount is split into an empty slot: for DEPOSIT and WITHDRAW that slot is on the other side; for SELL, DELETE and MAIL it is in your bags, and the next click acts on the split stack. If there is no free slot, BagPlan says so and stops.
+- **Bank and merchant clicks are batched.** At the bank, one click moves every whole stack that consecutive DEPOSIT and WITHDRAW lines can move right now. At a merchant, one click sells every whole stack for consecutive SELL lines, whatever the quality. A batch stops at the first line for another window, and at a line BagPlan must refuse (such as an item with no sell price); that line then gets its own turn.
+- **Partial amounts need a split**, and a click that split something does nothing else. After the whole stacks have moved, each later click splits one leftover amount into an empty slot. For DEPOSIT and WITHDRAW that slot is on the other side, which finishes the line. For SELL and DELETE it is in your bags, and the next click acts on the split stack. If there is no free slot, BagPlan says so and stops.
+- **Free space is respected.** A batch moves only as many stacks as the destination can take: one empty slot each, or an existing stack with room for the whole stack. Stacks that don't fit wait for the next click, which fails with "No room" if nothing has changed.
+- **DELETE** removes one stack per click.
+- **MAIL** groups consecutive MAIL lines to the same recipient into one mail of up to 12 attachments. The first click attaches the batch, and the button changes to **Send Mail**. A partial amount is split straight onto its attachment, so no free bag slot is needed. The second click sends the mail with the subject `BagPlan`, no money and no COD. Batches over 12 stacks continue in another mail. Soulbound items are never mailed.
 - **Bank, merchant and mailbox state** come from the `BANKFRAME_OPENED/CLOSED`, `MERCHANT_SHOW/CLOSED` and `MAIL_SHOW/CLOSED` events, so replacement bank frames such as Bagnon work. Bank actions are refused while a merchant or mailbox is open, because using a bag item there would sell or attach it.
-- **MAIL** groups consecutive MAIL lines to the same recipient into one mail of up to 12 attachments. The first click attaches the batch and the button changes to **Send Mail**. The second click sends it with the subject `BagPlan`, no money and no COD. Batches over 12 stacks continue in another mail. Soulbound items are never mailed.
-- **Locked items** are never acted on. BagPlan asks you to wait and click again.
-- **Verification:** after each action, BagPlan waits for inventory events to settle, then compares bag and bank counts, the split slot or the mail attachments with what it expected. The line shows OK or FAILED with the reason. A failure stops the plan.
+- **Locked items** are never picked up. A batch moves the unlocked stacks and leaves the locked line for a later click.
+- **Verification:** after each click, BagPlan waits for inventory events to settle, then compares per-item bag and bank counts, the split slot or the mail attachments with what it expected. It keeps checking until the timeout. Lines show OK or FAILED with the reason. A batch failure names the first line whose item count is wrong, and any failure stops the plan.
 - **Combat:** Do Next is disabled in combat.
 
-The window can be dragged, and it remembers its position.
+## Window and minimap button
+
+- **Auto-open.** The window opens when you open the bank, a merchant or a mailbox and the imported plan has unfinished lines for that window. It closes again when that window closes, unless you opened it yourself. Turn this off with `/bagplan auto off` and back on with `/bagplan auto on`; the setting is saved.
+- **Minimap button** (LibDBIcon). Left-click opens or closes the window, and the tooltip shows plan progress. `/bagplan minimap` hides or shows it. EllesmereUI's minimap button holder can collect it.
+- The window can be dragged, and it remembers its position.
 
 ## Install
 
-Copy the `BagPlan` folder into your Forever client's `Interface\AddOns` directory and enable it in the AddOns list. BagPlan targets WoW Forever (Interface 16001) and uses no libraries.
+Copy the `BagPlan` folder into your Forever client's `Interface\AddOns` directory and enable it in the AddOns list. BagPlan targets WoW Forever (Interface 16001). It embeds LibStub, CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 under `Libs/`; their licences are in `Libs/LICENSES.txt`.
 
 ## Tests
 

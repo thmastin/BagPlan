@@ -2,6 +2,23 @@
 
 All notable changes to BagPlan are documented here.
 
+## [0.2.0] - Unreleased
+
+### Added
+- One Do Next click at the bank moves every runnable whole stack for consecutive DEPOSIT/WITHDRAW lines. At a merchant, one click sells every runnable whole stack for consecutive SELL lines, of any quality. Locked stacks are skipped, destination free space is respected, the batch is verified as a whole with per-item counts, and a mismatch names the failing line and stops the plan.
+- Auto-open: the window opens with the bank, a merchant or a mailbox when the plan has unfinished lines for it, and closes with it unless you opened it yourself. `/bagplan auto on|off` (saved).
+- Minimap button through LibDataBroker-1.1 and LibDBIcon-1.0 (embedded under `Libs/` with LibStub and CallbackHandler-1.0). Left-click toggles the window and the tooltip shows progress. `/bagplan minimap` hides or shows it, saved in `BagPlanDB.minimap`.
+- Paste box with a dark backdrop, a visible border and gray placeholder text. Clicking anywhere in the box focuses it.
+
+### Changed
+- Partial amounts still need a split, but only on a click that moves no whole stacks, and only one split per click.
+- MAIL partial amounts are split straight onto their attachment; no free bag slot is needed.
+
+### Fixed
+- MAIL accepts Forever surname recipients (single internal spaces).
+- Verification keeps re-checking counts until the timeout instead of failing on the first early read.
+- The empty paste box can be clicked and focused.
+
 ## [0.1.0] - Unreleased
 
 ### Added
