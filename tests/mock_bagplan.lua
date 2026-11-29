@@ -79,6 +79,20 @@ return function(loadSource)
   env.ATTACHMENTS_MAX_SEND = 12
   env.Enum = { BankType = { Character = 0, Guild = 1, Account = 2 }, BagIndex = { ReagentBag = 5 } }
   env.Constants = { InventoryConstants = { NumBagSlots = numBagSlots, NumReagentBagSlots = 0 } }
+  c.minimap = { registered = {}, shown = {} }
+  if not config.noLibs then
+   local broker = { objects = {} }
+   function broker:NewDataObject(name, data) self.objects[name] = data; c.minimap.object = data; return data end
+   local icon = {}
+   function icon:Register(name, object, db) c.minimap.registered[name] = { object = object, db = db }; c.minimap.shown[name] = not db.hide end
+   function icon:Show(name) c.minimap.shown[name] = true end
+   function icon:Hide(name) c.minimap.shown[name] = false end
+   local libs = { ["LibDataBroker-1.1"] = broker, ["LibDBIcon-1.0"] = icon }
+   env.LibStub = setmetatable({}, { __call = function(_, name, silent)
+    if not libs[name] and not silent then error("no lib " .. name) end
+    return libs[name]
+   end })
+  end
   env.GetTime = function() return c.now end
   env.InCombatLockdown = function() return c.combat end
   env.UIParent = { name = "UIParent" }
@@ -138,7 +152,7 @@ return function(loadSource)
    UseContainerItem = function(bag, slot, unit, bankType)
     record("UseContainerItem", bag, slot, unit, bankType)
     local item = slotItem(bag, slot)
-    if not item or item.locked or c.brokenActions then return end
+    if not item or item.locked or c.brokenActions or (c.brokenItems and c.brokenItems[item.itemID]) then return end
     if c.merchantOpen and not isBank(bag) then
      if item.noValue or (meta(item.itemID).sellPrice or 0) <= 0 then return end
      c.sold[item.itemID] = (c.sold[item.itemID] or 0) + item.count
@@ -183,7 +197,7 @@ return function(loadSource)
    if c.mailFails then c.queued[#c.queued + 1] = { "MAIL_FAILED" }; return end
    for index, a in pairs(c.attach) do
     mail.items[#mail.items + 1] = { itemID = a.itemID, count = a.count }
-    c.containers[a.bag][a.slot] = nil
+    removeCount(a.bag, a.slot, a.count)
    end
    c.attach = {}
    c.mails[#c.mails + 1] = mail
@@ -195,8 +209,8 @@ return function(loadSource)
     text = "", shown = kind ~= "Frame" or true, enabled = true }
    local methods = {}
    for _, noop in ipairs({ "SetSize", "SetFrameStrata", "SetMovable", "SetClampedToScreen", "EnableMouse",
-    "RegisterForDrag", "SetAllPoints", "SetColorTexture", "SetJustifyH", "SetMultiLine", "SetAutoFocus",
-    "SetFontObject", "SetWidth", "SetHeight", "SetScrollChild", "ClearFocus", "StartMoving" }) do
+    "RegisterForDrag", "SetAllPoints", "SetJustifyH", "SetMultiLine", "SetAutoFocus",
+    "SetFontObject", "SetWidth", "SetHeight", "SetScrollChild", "StartMoving" }) do
     methods[noop] = function() end
    end
    function methods.SetPoint(self, ...) self.point = { ... } end
@@ -209,11 +223,32 @@ return function(loadSource)
    function methods.StopMovingOrSizing(self) if self.dragTo then self.point = self.dragTo end end
    function methods.SetScript(self, key, fn) self.scripts[key] = fn end
    function methods.RegisterEvent(self, event) self.events[event] = true end
-   function methods.SetText(self, value) self.text = value end
+   function methods.SetText(self, value)
+    self.text = value
+    if self.kind == "EditBox" and self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end
+   end
    function methods.GetText(self) return self.text end
    function methods.GetStringHeight(self) return 14 end
-   function methods.Show(self) self.shown = true end
-   function methods.Hide(self) self.shown = false end
+   function methods.Show(self)
+    local was = self.shown; self.shown = true
+    if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
+   end
+   function methods.Hide(self)
+    local was = self.shown; self.shown = false
+    if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+   end
+   function methods.SetShown(self, value) if value then self:Show() else self:Hide() end end
+   function methods.SetFocus(self)
+    self.focused = true
+    if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+   end
+   function methods.ClearFocus(self)
+    local was = self.focused; self.focused = false
+    if was and self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+   end
+   function methods.HasFocus(self) return self.focused and true or false end
+   function methods.SetTextColor(self, r, g, b) self.color = { r, g, b } end
+   function methods.SetColorTexture(self, r, g, b, a) self.color = { r, g, b, a } end
    function methods.IsShown(self) return self.shown end
    function methods.Enable(self) self.enabled = true end
    function methods.Disable(self) self.enabled = false end
@@ -250,11 +285,11 @@ return function(loadSource)
   local buttons = {}
   for _, w in ipairs(c.widgets) do
    if w.kind == "Button" and w.template == "UIPanelButtonTemplate" then buttons[#buttons + 1] = w end
-   if w.kind == "EditBox" then c.importBox = w end
    if w.kind == "Frame" and not w.name and w.events.ADDON_LOADED then c.eventFrame = w end
-   if w.kind == "FontString" and w.parent and w.parent.kind == "Frame" and w.parent ~= c.frame then c.preview = w end
-   if w.kind == "FontString" and tostring(w.text):find("Paste a plan and click Import", 1, true) then c.status = w end
   end
+  local widgets = ns.Widgets
+  c.importBox, c.preview, c.status = widgets.importBox, widgets.preview, widgets.status
+  c.pasteArea, c.placeholder = widgets.pasteArea, widgets.placeholder
   c.importButton, c.doNextButton, c.skipButton, c.cancelButton = buttons[1], buttons[2], buttons[3], buttons[4]
   assert(c.eventFrame and c.preview and c.status and c.cancelButton, "mock could not find addon widgets")
 
@@ -294,14 +329,14 @@ return function(loadSource)
    return true
   end
   function c.import(text)
-   c.importBox.text = text
+   c.importBox:SetText(text)
    c.click(c.importButton)
   end
   function c.step()
    assert(c.click(c.doNextButton), "Do Next was disabled; status: " .. tostring(c.status.text))
    c.tick(2)
   end
-  function c.slash() env.SlashCmdList.BAGPLAN("") end
+  function c.slash(message) env.SlashCmdList.BAGPLAN(message or "") end
   function c.plan() return ns.GetPlan() end
   function c.action(index) local plan = ns.GetPlan(); return plan and plan.actions[index] end
   function c.count(itemID, bank)

@@ -12,7 +12,9 @@ local RED, GREEN, YELLOW, GRAY = "|cffff4444", "|cff66ff99", "|cffffd100", "|cff
 
 local state = { bankOpen = false, merchantOpen = false, mailOpen = false }
 local plan, currentIndex, verification, pendingMail
-local frame, importBox, previewText, previewChild, statusText
+local PLACEHOLDER = "Click here and paste a " .. Core.HEADER .. " plan (Ctrl+V)"
+local frame, importBox, previewText, previewChild, statusText, pasteArea, placeholder
+local autoOpenedBy, minimapIcon
 local importButton, doNextButton, skipButton, cancelButton
 
 ---------------------------------------------------------------------------
@@ -147,16 +149,6 @@ local function FindEmptySlot(side, itemLink)
             end
         end
     end
-end
-
-local function HasRoomFor(side, itemID, count, itemLink)
-    local maxStack = ItemInfo(itemID).maxStack
-    if maxStack then
-        for _, stack in ipairs(Stacks(side, itemID)) do
-            if not stack.locked and maxStack - stack.count >= count then return true end
-        end
-    end
-    return FindEmptySlot(side, itemLink) ~= nil
 end
 
 local function CursorItem()
@@ -413,61 +405,190 @@ local function PickUpExactly(stack, amount)
     return true
 end
 
--- One step for DEPOSIT / WITHDRAW / SELL / DELETE.
-local function DoInventoryStep(action)
+local function OtherSide(verb)
+    return verb == "DEPOSIT" and "bank" or verb == "WITHDRAW" and "bags" or nil
+end
+
+-- Splits `amount` off `stack` into an empty slot: on the other side for
+-- DEPOSIT/WITHDRAW (that completes the amount), in the bags otherwise (a
+-- preparation step; the next click acts on the split stack).
+local function StartSplit(action, stack, amount)
+    local otherSide = OtherSide(action.verb)
+    local destSide = otherSide or "bags"
+    local destBag, destSlot = FindEmptySlot(destSide, stack.link)
+    if not destBag then
+        FailAction(action, string.format("No free %s slot to split %d from a stack of %d. Free a slot and re-import.",
+            destSide == "bank" and "bank" or "bag", amount, stack.count))
+        return
+    end
+    local record = { action = action, itemID = action.itemID, before = Snapshot({ [action.itemID] = true }),
+        dest = { container = destBag, slot = destSlot, count = amount }, prepOnly = otherSide == nil }
+    record.moved = record.prepOnly and 0 or amount
+    local before = record.before[action.itemID]
+    record.expectBags = before.bags + (action.verb == "WITHDRAW" and record.moved or -record.moved)
+    record.expectBank = before.bank
+    if record.expectBank and otherSide then
+        record.expectBank = record.expectBank + (action.verb == "DEPOSIT" and record.moved or -record.moved)
+    end
+    local ok, problem = pcall(function()
+        if not PickUpExactly(stack, amount) then error("split did not put the expected item on the cursor", 0) end
+        ContainerCall("PickupContainerItem", destBag, destSlot)
+    end)
+    if not ok then FailAction(action, tostring(problem)); return end
+    record.description = string.format("split %d %s into %s %d slot %d", amount, ItemLabel(action.itemID),
+        destSide == "bank" and "bank tab" or "bag", destBag, destSlot)
+    SetStatus("Working: " .. record.description .. ". Verifying...", false)
+    StartVerification(record)
+end
+
+-- DELETE: one stack per click.
+local function DoDeleteStep(action)
     local eligible, remaining, hard = EligibleStacks(action)
     if not eligible then
         if hard then FailCurrent(remaining) else SetStatus(remaining, true) end
         return
     end
     local kind, stack, amount = Core.ChooseStack(eligible, remaining)
-    local otherSide = action.verb == "DEPOSIT" and "bank" or action.verb == "WITHDRAW" and "bags" or nil
-    local moved = kind == "whole" and stack.count or amount
-    local record = { action = action, before = Snapshot({ [action.itemID] = true }), itemID = action.itemID }
-    local itemText = ItemLabel(action.itemID)
-
-    if kind == "split" then
-        local destSide = otherSide or "bags"
-        local destBag, destSlot = FindEmptySlot(destSide, stack.link)
-        if not destBag then
-            FailCurrent(string.format("No free %s slot to split %d from a stack of %d. Free a slot and re-import.",
-                destSide == "bank" and "bank" or "bag", amount, stack.count))
-            return
-        end
-        record.dest = { container = destBag, slot = destSlot, count = amount }
-        record.prepOnly = otherSide == nil
-    elseif otherSide and not HasRoomFor(otherSide, action.itemID, stack.count, stack.link) then
-        FailCurrent("No room in the " .. (otherSide == "bank" and "bank" or "bags") .. " for a stack of " .. stack.count .. ".")
-        return
-    end
-
-    record.moved = record.prepOnly and 0 or moved
-    local delta = record.moved
-    record.expectBags = record.before[action.itemID].bags + (action.verb == "WITHDRAW" and delta or -delta)
+    if kind == "split" then StartSplit(action, stack, amount); return end
+    local record = { action = action, itemID = action.itemID, before = Snapshot({ [action.itemID] = true }), moved = stack.count }
+    record.expectBags = record.before[action.itemID].bags - stack.count
     record.expectBank = record.before[action.itemID].bank
-    if record.expectBank and otherSide then
-        record.expectBank = record.expectBank + (action.verb == "DEPOSIT" and delta or -delta)
-    end
-
     local ok, problem = pcall(function()
-        if kind == "split" then
-            if not PickUpExactly(stack, amount) then error("split did not put the expected item on the cursor", 0) end
-            ContainerCall("PickupContainerItem", record.dest.container, record.dest.slot)
-        elseif action.verb == "DEPOSIT" and UsesBankTabs() then
-            ContainerCall("UseContainerItem", stack.container, stack.slot, nil, Enum.BankType.Character, false)
-        elseif action.verb == "DELETE" then
-            if not PickUpExactly(stack) then error("cursor did not hold the expected item; nothing deleted", 0) end
-            DeleteCursorItem()
+        if not PickUpExactly(stack) then error("cursor did not hold the expected item; nothing deleted", 0) end
+        DeleteCursorItem()
+    end)
+    if not ok then FailCurrent(tostring(problem)); return end
+    record.description = string.format("DELETE %d %s", stack.count, ItemLabel(action.itemID))
+    SetStatus("Working: " .. record.description .. ". Verifying...", false)
+    StartVerification(record)
+end
+
+local BATCH_GROUP = { DEPOSIT = "bank", WITHDRAW = "bank", SELL = "merchant" }
+
+-- Room on a destination side while planning a batch: each whole-stack move
+-- needs one existing stack with enough space, or one empty slot.
+local function RoomTracker(side)
+    local tracker = { empty = 0, space = {} }
+    for _, container in ipairs(Containers(side)) do
+        if container.destination and FreeSlotFamily(container.id) == 0 then
+            for slot = 1, NumSlots(container.id) do
+                local item = ItemAt(container.id, slot)
+                if not item then
+                    tracker.empty = tracker.empty + 1
+                elseif not item.locked then
+                    local maxStack = ItemInfo(item.itemID).maxStack
+                    if maxStack and maxStack > item.count then
+                        tracker.space[item.itemID] = tracker.space[item.itemID] or {}
+                        table.insert(tracker.space[item.itemID], maxStack - item.count)
+                    end
+                end
+            end
+        end
+    end
+    function tracker.Take(itemID, count)
+        local spaces = tracker.space[itemID] or {}
+        for index, space in ipairs(spaces) do
+            if space >= count then spaces[index] = space - count; return true end
+        end
+        if tracker.empty <= 0 then return false end
+        tracker.empty = tracker.empty - 1
+        return true
+    end
+    return tracker
+end
+
+-- Plans one click at the bank or a merchant: every whole-stack move that is
+-- runnable now, across consecutive lines of the same window. A line that
+-- needs a split offers it as `split`; it runs only on a click with no moves.
+local function PlanBatch()
+    local group = BATCH_GROUP[plan.actions[currentIndex].verb]
+    local moves, used, direction, rooms = {}, {}, {}, {}
+    local split, waiting, noRoom
+    for index = currentIndex, #plan.actions do
+        local action = plan.actions[index]
+        if BATCH_GROUP[action.verb] ~= group or (action.state ~= "Pending" and action.state ~= "Current") then break end
+        if direction[action.itemID] and direction[action.itemID] ~= action.verb then break end
+        direction[action.itemID] = action.verb
+        local eligible, remaining, hard = EligibleStacks(action)
+        if not eligible then
+            if hard then
+                if index == currentIndex then return { fail = action, message = remaining } end
+                break
+            end
+            waiting = waiting or remaining
         else
-            ContainerCall("UseContainerItem", stack.container, stack.slot)
+            local otherSide = OtherSide(action.verb)
+            local left = remaining
+            while left > 0 do
+                local available = {}
+                for _, stack in ipairs(eligible) do
+                    if not used[stack.container .. ":" .. stack.slot] then available[#available + 1] = stack end
+                end
+                local kind, stack, amount = Core.ChooseStack(available, left)
+                if kind ~= "whole" then
+                    if kind == "split" and not split then split = { action = action, stack = stack, amount = amount } end
+                    break
+                end
+                if otherSide then
+                    rooms[otherSide] = rooms[otherSide] or RoomTracker(otherSide)
+                    if not rooms[otherSide].Take(action.itemID, stack.count) then
+                        noRoom = noRoom or { action = action, side = otherSide, count = stack.count }
+                        break
+                    end
+                end
+                used[stack.container .. ":" .. stack.slot] = true
+                moves[#moves + 1] = { action = action, stack = stack, count = stack.count }
+                left = left - stack.count
+            end
+        end
+    end
+    return { moves = moves, split = split, waiting = waiting, noRoom = noRoom }
+end
+
+local function RunMoves(moves)
+    local itemIDs, lines = {}, {}
+    for _, move in ipairs(moves) do itemIDs[move.action.itemID] = true; lines[move.action] = true end
+    local record = { kind = "batch", moves = moves, before = Snapshot(itemIDs), action = moves[1].action, expected = {} }
+    for itemID, counts in pairs(record.before) do record.expected[itemID] = { bags = counts.bags, bank = counts.bank } end
+    for _, move in ipairs(moves) do
+        local expected = record.expected[move.action.itemID]
+        if move.action.verb == "WITHDRAW" then
+            expected.bags, expected.bank = expected.bags + move.count, expected.bank - move.count
+        elseif move.action.verb == "DEPOSIT" then
+            expected.bags, expected.bank = expected.bags - move.count, expected.bank + move.count
+        else
+            expected.bags = expected.bags - move.count
+        end
+    end
+    local ok, problem = pcall(function()
+        for _, move in ipairs(moves) do
+            if move.action.verb == "DEPOSIT" and UsesBankTabs() then
+                ContainerCall("UseContainerItem", move.stack.container, move.stack.slot, nil, Enum.BankType.Character, false)
+            else
+                ContainerCall("UseContainerItem", move.stack.container, move.stack.slot)
+            end
         end
     end)
     if not ok then FailCurrent(tostring(problem)); return end
-    record.description = record.prepOnly
-        and string.format("split %d %s into bag %d slot %d", amount, itemText, record.dest.container, record.dest.slot)
-        or string.format("%s %d %s", action.verb, moved, itemText)
+    local lineCount = 0
+    for _ in pairs(lines) do lineCount = lineCount + 1 end
+    record.description = string.format("%s %d stack(s) across %d line(s)",
+        moves[1].action.verb == "SELL" and "sold" or "moved", #moves, lineCount)
     SetStatus("Working: " .. record.description .. ". Verifying...", false)
     StartVerification(record)
+end
+
+local function DoBatch()
+    local result = PlanBatch()
+    if result.fail then FailAction(result.fail, result.message); return end
+    if #result.moves > 0 then RunMoves(result.moves); return end
+    if result.split then StartSplit(result.split.action, result.split.stack, result.split.amount); return end
+    if result.noRoom then
+        FailAction(result.noRoom.action, "No room in the " .. (result.noRoom.side == "bank" and "bank" or "bags")
+            .. " for a stack of " .. result.noRoom.count .. ".")
+        return
+    end
+    SetStatus(result.waiting or "Nothing can run here right now.", true)
 end
 
 local function MailLines(batch)
@@ -497,39 +618,18 @@ local function DoMailAttach(action)
     end
     local result = Core.PlanAttachments(lines, pools, MaxAttachments())
     if result.short then FailAction(plan.actions[result.short], "Not enough unlocked items to mail."); return end
-    if result.split then
-        local split = result.split
-        local destBag, destSlot = FindEmptySlot("bags", split.stack.link)
-        local splitAction = plan.actions[split.lineIndex]
-        if not destBag then
-            FailAction(splitAction, string.format("No free bag slot to split %d from a stack of %d for mailing.",
-                split.amount, split.stack.count))
-            return
-        end
-        local record = { action = splitAction, itemID = splitAction.itemID, before = Snapshot({ [splitAction.itemID] = true }),
-            dest = { container = destBag, slot = destSlot, count = split.amount }, prepOnly = true, moved = 0 }
-        record.expectBags = record.before[splitAction.itemID].bags
-        record.expectBank = record.before[splitAction.itemID].bank
-        local ok, problem = pcall(function()
-            if not PickUpExactly(split.stack, split.amount) then error("split did not put the expected item on the cursor", 0) end
-            ContainerCall("PickupContainerItem", destBag, destSlot)
-        end)
-        if not ok then FailAction(splitAction, tostring(problem)); return end
-        record.description = string.format("split %d %s into bag %d slot %d for mailing", split.amount,
-            ItemLabel(splitAction.itemID), destBag, destSlot)
-        SetStatus("Working: " .. record.description .. ". Verifying...", false)
-        StartVerification(record)
-        return
-    end
     local itemIDs, expected = {}, {}
     for _, attachment in ipairs(result.attachments) do itemIDs[attachment.stack.itemID] = true end
     local record = { kind = "attach", action = action, before = Snapshot(itemIDs), recipient = action.recipient,
         perLine = result.perLine, expected = expected }
     local ok, problem = pcall(function()
         for slotIndex, attachment in ipairs(result.attachments) do
-            if not PickUpExactly(attachment.stack) then error("cursor did not hold the expected item while attaching", 0) end
+            -- A partial amount is split straight onto the cursor and attached; no bag slot needed.
+            if not PickUpExactly(attachment.stack, attachment.amount) then
+                error("cursor did not hold the expected item while attaching", 0)
+            end
             ClickSendMailItemButton(slotIndex)
-            expected[slotIndex] = { itemID = attachment.stack.itemID, count = attachment.stack.count }
+            expected[slotIndex] = { itemID = attachment.stack.itemID, count = attachment.amount }
         end
     end)
     if not ok then FailCurrent(tostring(problem)); return end
@@ -571,8 +671,10 @@ local function DoNext()
     if GetCursorInfo and GetCursorInfo() then SetStatus("Your cursor is holding something. Clear it first.", true); return end
     if action.verb == "MAIL" then
         if pendingMail then DoMailSend(action) else DoMailAttach(action) end
+    elseif action.verb == "DELETE" then
+        DoDeleteStep(action)
     else
-        DoInventoryStep(action)
+        DoBatch()
     end
     Refresh()
 end
@@ -601,6 +703,18 @@ local function Verify(check)
             local now = Count("bags", itemID)
             if now ~= check.before[itemID].bags - count then
                 return false, string.format("bags hold %d of item %d; expected %d", now, itemID, check.before[itemID].bags - count)
+            end
+        end
+        return true
+    end
+    if check.kind == "batch" then
+        -- Moves are in plan order, so the first mismatch names the first failing line.
+        for _, move in ipairs(check.moves) do
+            local itemID, expected = move.action.itemID, check.expected[move.action.itemID]
+            local bags, bank = Count("bags", itemID), Count("bank", itemID)
+            if bags ~= expected.bags or (expected.bank and bank ~= expected.bank) then
+                return false, string.format("item %d: expected bags %d bank %s; observed bags %d bank %s", itemID,
+                    expected.bags, tostring(expected.bank), bags, tostring(bank)), move.action
             end
         end
         return true
@@ -636,6 +750,14 @@ local function FinishVerification(check)
             if Core.Remaining(action) <= 0 then action.state = "Complete" end
         end
         SetStatus("OK: " .. check.description .. ".", false)
+    elseif check.kind == "batch" then
+        for _, move in ipairs(check.moves) do
+            local action = move.action
+            action.done = action.done + move.count
+            action.message = GREEN .. "OK: " .. (action.verb == "SELL" and "sold " or "moved ") .. action.done .. ".|r"
+            if Core.Remaining(action) <= 0 then action.state = "Complete" end
+        end
+        SetStatus("OK: " .. check.description .. ".", false)
     else
         local action = check.action
         action.done = action.done + check.moved
@@ -651,22 +773,22 @@ local function OnUpdate()
     local check = verification
     if not check then return end
     local now = GetTime()
-    local verified, reason = nil, nil
+    local verified, reason, blame = nil, nil, nil
     if now - check.lastEvent >= SETTLE_SECONDS then
-        verified, reason = Verify(check)
+        verified, reason, blame = Verify(check)
         if verified then FinishVerification(check); return end
         if verified == false and check.kind ~= "send" and now - check.started < TIMEOUT_SECONDS then
-            check.lastReason = reason
+            check.lastReason, check.lastBlame = reason, blame
             verified = nil
         end
         if verified == false then
             if check.reportedError then reason = reason .. "; client error: " .. check.reportedError end
-            FailAction(check.action, check.description .. " not confirmed: " .. reason)
+            FailAction(blame or check.action, check.description .. " not confirmed: " .. reason)
             return
         end
     end
     if now - check.started >= TIMEOUT_SECONDS then
-        FailAction(check.action, check.description .. " timed out without confirmation" .. (check.lastReason and (": " .. check.lastReason) or ".") .. (check.reportedError and ("; client error: " .. check.reportedError) or ""))
+        FailAction(check.lastBlame or check.action, check.description .. " timed out without confirmation" .. (check.lastReason and (": " .. check.lastReason) or ".") .. (check.reportedError and ("; client error: " .. check.reportedError) or ""))
     end
 end
 
@@ -708,6 +830,7 @@ local function BuildFrame()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); SavePosition() end)
+    frame:SetScript("OnHide", function() autoOpenedBy = nil end)
     frame:Hide()
 
     local background = frame:CreateTexture(nil, "BACKGROUND")
@@ -725,18 +848,49 @@ local function BuildFrame()
     label:SetPoint("TOPLEFT", 16, -38)
     label:SetText("Paste a " .. Core.HEADER .. " plan. Importing never touches your items.")
 
-    local importScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    importScroll:SetPoint("TOPLEFT", 16, -56)
-    importScroll:SetSize(584, 100)
+    -- Bordered paste area: dark backdrop, 1px border, placeholder; any click inside focuses the box.
+    pasteArea = CreateFrame("Frame", nil, frame)
+    pasteArea:SetPoint("TOPLEFT", 16, -56)
+    pasteArea:SetSize(608, 104)
+    pasteArea:EnableMouse(true)
+    local pasteBackground = pasteArea:CreateTexture(nil, "BACKGROUND")
+    pasteBackground:SetAllPoints()
+    pasteBackground:SetColorTexture(0.07, 0.07, 0.09, 1)
+    pasteArea.edges = {}
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+        { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
+        local line = pasteArea:CreateTexture(nil, "BORDER")
+        line:SetColorTexture(0.55, 0.55, 0.6, 1)
+        line:SetPoint(edge[1])
+        line:SetPoint(edge[2])
+        if edge[3] then line:SetHeight(1) else line:SetWidth(1) end
+        pasteArea.edges[#pasteArea.edges + 1] = line
+    end
+    placeholder = pasteArea:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    placeholder:SetPoint("TOPLEFT", 10, -9)
+    placeholder:SetTextColor(0.5, 0.5, 0.5)
+    placeholder:SetText(PLACEHOLDER)
+
+    local importScroll = CreateFrame("ScrollFrame", nil, pasteArea, "UIPanelScrollFrameTemplate")
+    importScroll:SetPoint("TOPLEFT", 6, -6)
+    importScroll:SetPoint("BOTTOMRIGHT", -28, 6)
     importBox = CreateFrame("EditBox", nil, importScroll)
     importBox:SetMultiLine(true)
     importBox:SetAutoFocus(false)
     importBox:SetFontObject(ChatFontNormal)
-    importBox:SetWidth(580)
-    importBox:SetHeight(100)
+    importBox:SetWidth(570)
+    importBox:SetHeight(92)
     importBox:EnableMouse(true)
+    local function FocusBox() importBox:SetFocus() end
+    pasteArea:SetScript("OnMouseDown", FocusBox)
     importScroll:EnableMouse(true)
-    importScroll:SetScript("OnMouseDown", function() importBox:SetFocus() end)
+    importScroll:SetScript("OnMouseDown", FocusBox)
+    local function UpdatePlaceholder()
+        placeholder:SetShown(importBox:GetText() == "" and not importBox:HasFocus())
+    end
+    importBox:SetScript("OnTextChanged", UpdatePlaceholder)
+    importBox:SetScript("OnEditFocusGained", UpdatePlaceholder)
+    importBox:SetScript("OnEditFocusLost", UpdatePlaceholder)
     importBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     importScroll:SetScrollChild(importBox)
 
@@ -822,6 +976,80 @@ local OPEN_EVENTS = {
     MAIL_SHOW = { "mailOpen", true }, MAIL_CLOSED = { "mailOpen", false },
 }
 
+local function HasRunnableLines(windowKey)
+    if not plan then return false end
+    for _, action in ipairs(plan.actions) do
+        if (action.state == "Pending" or action.state == "Current") and WINDOW_FOR_VERB[action.verb] == windowKey then
+            return true
+        end
+    end
+    return false
+end
+
+local function ShowManually()
+    autoOpenedBy = nil
+    frame:Show()
+    Refresh()
+end
+
+local function ToggleWindow()
+    if frame:IsShown() then frame:Hide() else ShowManually() end
+end
+
+-- Showing or hiding the window is the only thing an open/close event may do besides tracking state.
+local function AutoShow(windowKey)
+    if BagPlanDB.autoOpen == false or frame:IsShown() or not HasRunnableLines(windowKey) then return end
+    frame:Show()
+    autoOpenedBy = windowKey
+end
+
+local function AutoHide(windowKey)
+    if autoOpenedBy == windowKey then frame:Hide() end
+end
+
+local function ProgressText()
+    if not plan then return "No plan imported." end
+    local complete, failed = 0, 0
+    for _, action in ipairs(plan.actions) do
+        if action.state == "Complete" or action.state == "Skipped" then complete = complete + 1 end
+        if action.state == "Failed" then failed = failed + 1 end
+    end
+    local text = string.format("%d of %d line(s) done", complete, #plan.actions)
+    if failed > 0 then return text .. ", stopped on a failure" end
+    local action = currentIndex and plan.actions[currentIndex]
+    if action then text = text .. string.format("; next: line %d %s", action.lineNumber, action.verb) end
+    return text
+end
+
+local function SetupMinimap()
+    local stub = LibStub
+    local broker = stub and stub("LibDataBroker-1.1", true)
+    local icon = stub and stub("LibDBIcon-1.0", true)
+    BagPlanDB.minimap = type(BagPlanDB.minimap) == "table" and BagPlanDB.minimap or {}
+    if not broker or not icon then return end
+    local launcher = broker:NewDataObject("BagPlan", {
+        type = "launcher",
+        text = "BagPlan",
+        icon = "Interface\\Icons\\INV_Misc_Bag_08",
+        OnClick = function(_, button) if button == "LeftButton" then ToggleWindow() end end,
+        OnTooltipShow = function(tooltip)
+            tooltip:AddLine("BagPlan")
+            tooltip:AddLine(ProgressText(), 1, 1, 1)
+            tooltip:AddLine("Left-click to open or close.", 0.7, 0.7, 0.7)
+        end,
+    })
+    icon:Register("BagPlan", launcher, BagPlanDB.minimap)
+    minimapIcon = icon
+end
+
+local function ToggleMinimap()
+    BagPlanDB.minimap.hide = not BagPlanDB.minimap.hide
+    if minimapIcon then
+        if BagPlanDB.minimap.hide then minimapIcon:Hide("BagPlan") else minimapIcon:Show("BagPlan") end
+    end
+    Chat("Minimap button " .. (BagPlanDB.minimap.hide and "hidden" or "shown") .. ".")
+end
+
 local eventFrame = CreateFrame("Frame")
 for _, event in ipairs({ "ADDON_LOADED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
     "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_SEND_INFO_UPDATE", "BAG_UPDATE",
@@ -834,23 +1062,28 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... == addonName then
             BagPlanDB = type(BagPlanDB) == "table" and BagPlanDB or {}
+            if BagPlanDB.autoOpen == nil then BagPlanDB.autoOpen = true end
             RestorePosition()
+            SetupMinimap()
         end
         return
     end
     local open = OPEN_EVENTS[event]
     if open then
-        local wasOpen = state[open[1]]
-        state[open[1]] = open[2]
+        local windowKey = open[1]
+        local wasOpen = state[windowKey]
+        state[windowKey] = open[2]
+        if open[2] then AutoShow(windowKey) end
         if not open[2] and wasOpen then
-            if verification and verification.kind ~= "send" and WINDOW_FOR_VERB[verification.action.verb] == open[1] then
+            if verification and verification.kind ~= "send" and WINDOW_FOR_VERB[verification.action.verb] == windowKey then
                 FailAction(verification.action, "Window closed before the action could be verified.")
                 return
             end
-            if open[1] == "mailOpen" and pendingMail then
+            if windowKey == "mailOpen" and pendingMail then
                 pendingMail = nil
                 SetStatus("Mailbox closed; attached items went back to your bags. Click Do Next to attach again.", false)
             end
+            AutoHide(windowKey)
         end
         Refresh()
         return
@@ -870,11 +1103,22 @@ end)
 eventFrame:SetScript("OnUpdate", OnUpdate)
 
 SLASH_BAGPLAN1 = "/bagplan"
-SlashCmdList.BAGPLAN = function()
-    frame:Show()
-    Refresh()
+SlashCmdList.BAGPLAN = function(message)
+    local command, argument = tostring(message or ""):lower():match("^%s*(%S*)%s*(%S*)")
+    if command == "" then
+        ShowManually()
+    elseif command == "auto" then
+        if argument == "on" or argument == "off" then BagPlanDB.autoOpen = argument == "on" end
+        Chat("Auto-open at the bank, merchant and mailbox is " .. (BagPlanDB.autoOpen and "on" or "off") .. ".")
+    elseif command == "minimap" then
+        ToggleMinimap()
+    else
+        Chat("Usage: /bagplan | /bagplan auto on|off | /bagplan minimap")
+    end
 end
 table.insert(UISpecialFrames, "BagPlanFrame")
 
 ns.GetPlan = function() return plan, currentIndex end
 ns.State = state
+ns.Widgets = { frame = frame, importBox = importBox, preview = previewText, status = statusText,
+    pasteArea = pasteArea, placeholder = placeholder }

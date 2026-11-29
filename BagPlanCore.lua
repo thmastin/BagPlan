@@ -152,8 +152,8 @@ end
 
 -- lines: { { index = i, itemID = id, remaining = n } } in plan order.
 -- pools: itemID -> list of eligible stacks (consumed by this call's copy).
--- Returns { attachments = { { stack, lineIndex } }, perLine = { [index] = qty } }
--- or { split = { stack = s, amount = n, lineIndex = i } }.
+-- Returns { attachments = { { stack, amount, lineIndex } }, perLine = { [index] = qty } }
+-- (amount < stack.count means split onto the attachment), or { short = index }.
 function Core.PlanAttachments(lines, pools, maxAttachments)
     local used, attachments, perLine = {}, {}, {}
     for _, line in ipairs(lines) do
@@ -168,11 +168,12 @@ function Core.PlanAttachments(lines, pools, maxAttachments)
             end
             local kind, stack, amount = Core.ChooseStack(available, remaining)
             if not kind then return { short = line.index } end
-            if kind == "split" then return { split = { stack = stack, amount = amount, lineIndex = line.index } } end
+            -- A split attaches just `amount` from the stack (split straight onto the attachment).
+            local count = kind == "split" and amount or stack.count
             used[stack] = true
-            attachments[#attachments + 1] = { stack = stack, lineIndex = line.index }
-            perLine[line.index] = (perLine[line.index] or 0) + stack.count
-            remaining = remaining - stack.count
+            attachments[#attachments + 1] = { stack = stack, amount = count, lineIndex = line.index }
+            perLine[line.index] = (perLine[line.index] or 0) + count
+            remaining = remaining - count
         end
     end
     return { attachments = attachments, perLine = perLine }
