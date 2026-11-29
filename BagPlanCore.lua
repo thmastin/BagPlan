@@ -38,7 +38,7 @@ end
 
 function Core.ValidRecipient(name)
     if type(name) ~= "string" or #name < 2 or #name > 48 then return false end
-    if name:find("[%s|%c]") or name:match("^%d") then return false end
+    if name:find("[|%c]") or name:find("^%s") or name:find("%s$") or name:find("%s%s") or name:match("^%d") then return false end
     return true
 end
 
@@ -72,9 +72,10 @@ local function ParseLine(lineNumber, body, legacy)
             return Bad("DELETE takes <itemID> <qty|ALL> [CONFIRM].")
         end
     elseif verb == "MAIL" then
-        if extra ~= 1 then return Bad("MAIL takes <itemID> <qty|ALL> <RecipientName>.") end
-        if not Core.ValidRecipient(fields[4]) then return Bad("invalid recipient name '" .. tostring(fields[4]) .. "'.") end
-        action.recipient = fields[4]
+        if extra < 1 then return Bad("MAIL takes <itemID> <qty|ALL> <Recipient Name>.") end
+        local recipient = table.concat(fields, " ", 4)
+        if not Core.ValidRecipient(recipient) then return Bad("invalid recipient name '" .. tostring(recipient) .. "'.") end
+        action.recipient = recipient
     elseif extra ~= 0 then
         return Bad(verb .. " takes <itemID> <qty" .. (ALLOWS_ALL[verb] and "|ALL" or "") .. ">.")
     end
