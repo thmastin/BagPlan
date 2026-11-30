@@ -10,7 +10,7 @@ Covered:
 - **Bank and merchant batches:** every runnable DEPOSIT/WITHDRAW whole stack in one bank click; every runnable SELL stack of any quality in one merchant click; a no-price SELL line left for its own turn and then refused; no split on a click that moved whole stacks, and at most one split per click; locked stacks skipped while the rest move; destination free-slot limits; a batch verification mismatch naming the failing line; single-step (DELETE/split) verification failure.
 - **Splits and DELETE:** stack splits into an empty slot, failure when no slot is free, partial SELL, and DELETE refusing non-gray items without CONFIRM.
 - **MAIL:** batching by recipient, the 12-attachment cap, a partial amount split into a bag slot on its own click and then attached as whole stacks (the in-game 1 + 20 stack repro), the exact split stack being attached without a re-split, failure with full bags, soulbound refusal, the Send Mail tab requirement, and `MAIL_FAILED`.
-- **Window:** paste box border, placeholder and click-to-focus; the box clearing after a successful import and keeping a rejected plan; auto-open only with runnable lines and auto-close; manual open overriding auto-close; `/bagplan auto on|off` saved; minimap registration, toggle, tooltip progress and saved hide state; saving the window position.
+- **Window:** paste box border, placeholder and click-to-focus; the box clearing after a successful import and keeping a rejected plan; auto-open with no plan or a finished plan, auto-open with runnable lines only at their window, and auto-close; showing the window when a plan is imported with its window open; manual open overriding auto-close; `/bagplan auto on|off` saved; minimap registration, toggle, tooltip progress and saved hide state; saving the window position.
 
 ## Mutation checks
 
@@ -45,6 +45,8 @@ Covered:
 | Placeholder ignores focus | Paste box test |
 | Bordered area click does not focus | Paste box test |
 | Auto-open ignores runnable lines | Auto-open test |
+| Auto-open needs runnable lines again (no plan: no window) | No-plan auto-open test |
+| Import does not show the window for an open bank, merchant or mailbox | Import-with-window-open test |
 | Auto-open ignores the saved setting | `/bagplan auto off` test |
 | Manual open still auto-closes | Manual-open test |
 | Minimap state not in `BagPlanDB.minimap` | Minimap tests |

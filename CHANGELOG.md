@@ -2,6 +2,12 @@
 
 All notable changes to BagPlan are documented here.
 
+## [0.2.1] - Unreleased
+
+### Changed
+- Auto-open also opens BagPlan at the bank, a merchant or a mailbox when no plan is imported or the plan is finished, so the paste box is ready. A plan with unfinished lines still opens it only at a window it needs.
+- A successful import shows BagPlan when a window the plan needs is already open, and it closes with that window like any auto-open. `/bagplan auto off` turns this off too, and a window you open yourself still stays up.
+
 ## [0.2.0] - Unreleased
 
 ### Added
