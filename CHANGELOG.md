@@ -2,13 +2,13 @@
 
 All notable changes to BagPlan are documented here.
 
-## [0.2.1] - Unreleased
+## [0.2.1] - 2026-11-29
 
 ### Changed
 - Auto-open also opens BagPlan at the bank, a merchant or a mailbox when no plan is imported or the plan is finished, so the paste box is ready. A plan with unfinished lines still opens it only at a window it needs.
 - A successful import shows BagPlan when a window the plan needs is already open, and it closes with that window like any auto-open. `/bagplan auto off` turns this off too, and a window you open yourself still stays up.
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-11-29
 
 ### Added
 - One Do Next click at the bank moves every runnable whole stack for consecutive DEPOSIT/WITHDRAW lines. At a merchant, one click sells every runnable whole stack for consecutive SELL lines, of any quality. Locked stacks are skipped, destination free space is respected, the batch is verified as a whole with per-item counts, and a mismatch names the failing line and stops the plan.
