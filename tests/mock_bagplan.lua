@@ -341,6 +341,7 @@ return function(loadSource)
   end
   function c.slash(message) env.SlashCmdList.BAGPLAN(message or "") end
   function c.plan() return ns.GetPlan() end
+  function c.state() return { autoOpenedBy = ns.AutoOpenedBy() } end
   function c.action(index) local plan = ns.GetPlan(); return plan and plan.actions[index] end
   function c.count(itemID, bank)
    local total = 0

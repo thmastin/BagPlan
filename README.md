@@ -36,7 +36,7 @@ MAIL 2589 ALL Bankalt      -- mailbox open on the Send Mail tab
 
 ## Window and minimap button
 
-- **Auto-open.** The window opens when you open the bank, a merchant or a mailbox and the imported plan has unfinished lines for that window. It closes again when that window closes, unless you opened it yourself. Turn this off with `/bagplan auto off` and back on with `/bagplan auto on`; the setting is saved.
+- **Auto-open.** The window opens when you open the bank, a merchant or a mailbox if it is useful there: no plan is imported (or the plan is finished), so the paste box is ready, or the plan has unfinished lines for that window. Importing a plan while its window is already open shows BagPlan too. It closes again when that window closes, unless you opened it yourself. Turn this off with `/bagplan auto off` and back on with `/bagplan auto on`; the setting is saved.
 - **Minimap button** (LibDBIcon). Left-click opens or closes the window, and the tooltip shows plan progress. `/bagplan minimap` hides or shows it. EllesmereUI's minimap button holder can collect it.
 - The window can be dragged, and it remembers its position.
 

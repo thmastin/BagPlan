@@ -943,6 +943,45 @@ local function BuildFrame()
     cancelButton:SetPoint("LEFT", skipButton, "RIGHT", 8, 0)
 end
 
+---------------------------------------------------------------------------
+-- Auto-open (shows or hides the window only; never acts)
+---------------------------------------------------------------------------
+
+local WINDOW_FOR_VERB = { DEPOSIT = "bankOpen", WITHDRAW = "bankOpen", SELL = "merchantOpen", MAIL = "mailOpen" }
+local WINDOW_KEYS = { "bankOpen", "merchantOpen", "mailOpen" }
+
+-- windowKey nil: any unfinished line at all.
+local function HasRunnableLines(windowKey)
+    if not plan then return false end
+    for _, action in ipairs(plan.actions) do
+        if (action.state == "Pending" or action.state == "Current")
+            and (windowKey == nil or WINDOW_FOR_VERB[action.verb] == windowKey) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Useful at a window: it has lines to run there, or there is nothing left to run,
+-- so the paste box is ready for the next plan.
+local function UsefulAt(windowKey)
+    return HasRunnableLines(windowKey) or not HasRunnableLines(nil)
+end
+
+-- Showing or hiding the window is the only thing an open/close event may do besides tracking state.
+local function AutoShow(windowKey)
+    if BagPlanDB.autoOpen == false or frame:IsShown() or not UsefulAt(windowKey) then return end
+    frame:Show()
+    autoOpenedBy = windowKey
+end
+
+-- After an import: show the window if a window the new plan needs is already open.
+local function AutoShowForOpenWindows()
+    for _, windowKey in ipairs(WINDOW_KEYS) do
+        if state[windowKey] then AutoShow(windowKey) end
+    end
+end
+
 local function Import()
     if verification then SetStatus("Wait for the current action to be verified.", true); return end
     if pendingMail then SetStatus("Mail is attached. Send it or close the mailbox before importing.", true); return end
@@ -961,6 +1000,7 @@ local function Import()
     importBox:ClearFocus()
     SetStatus(string.format("Imported %d action(s)%s. Review, then click Do Next.", #plan.actions,
         plan.legacy and " (legacy header)" or ""), false)
+    AutoShowForOpenWindows()
     Refresh()
 end
 
@@ -994,23 +1034,11 @@ SetStatus("Paste a plan and click Import.", false)
 -- Events (state tracking and verification only)
 ---------------------------------------------------------------------------
 
-local WINDOW_FOR_VERB = { DEPOSIT = "bankOpen", WITHDRAW = "bankOpen", SELL = "merchantOpen", MAIL = "mailOpen" }
-
 local OPEN_EVENTS = {
     BANKFRAME_OPENED = { "bankOpen", true }, BANKFRAME_CLOSED = { "bankOpen", false },
     MERCHANT_SHOW = { "merchantOpen", true }, MERCHANT_CLOSED = { "merchantOpen", false },
     MAIL_SHOW = { "mailOpen", true }, MAIL_CLOSED = { "mailOpen", false },
 }
-
-local function HasRunnableLines(windowKey)
-    if not plan then return false end
-    for _, action in ipairs(plan.actions) do
-        if (action.state == "Pending" or action.state == "Current") and WINDOW_FOR_VERB[action.verb] == windowKey then
-            return true
-        end
-    end
-    return false
-end
 
 local function ShowManually()
     autoOpenedBy = nil
@@ -1020,13 +1048,6 @@ end
 
 local function ToggleWindow()
     if frame:IsShown() then frame:Hide() else ShowManually() end
-end
-
--- Showing or hiding the window is the only thing an open/close event may do besides tracking state.
-local function AutoShow(windowKey)
-    if BagPlanDB.autoOpen == false or frame:IsShown() or not HasRunnableLines(windowKey) then return end
-    frame:Show()
-    autoOpenedBy = windowKey
 end
 
 local function AutoHide(windowKey)
@@ -1146,5 +1167,6 @@ table.insert(UISpecialFrames, "BagPlanFrame")
 
 ns.GetPlan = function() return plan, currentIndex end
 ns.State = state
+ns.AutoOpenedBy = function() return autoOpenedBy end
 ns.Widgets = { frame = frame, importBox = importBox, preview = previewText, status = statusText,
     pasteArea = pasteArea, placeholder = placeholder }
