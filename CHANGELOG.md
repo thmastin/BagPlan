@@ -28,7 +28,7 @@ All notable changes to BagPlan are documented here.
 - Verification keeps re-checking counts until the timeout instead of failing on the first early read.
 - The empty paste box can be clicked and focused.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-28 (not released separately; shipped in 0.2.0)
 
 ### Added
 - `/bagplan` window: paste and import a `BAGPLAN_V1` plan, preview every line with item icon, name, bag and bank counts, notes and red warnings, then use Do Next, Skip and Cancel.
