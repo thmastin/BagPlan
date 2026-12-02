@@ -357,6 +357,75 @@ test("MAIL attach picks the exact split stack instead of re-splitting", function
  assert(#c.mails == 1 and c.mails[1].items[1].count == 4 and c.count(2589) == 16)
 end)
 
+-- Forever is Mainline-family: closing the mailbox fires PLAYER_INTERACTION_MANAGER_FRAME_HIDE
+-- (MailInfo = 17) and never MAIL_CLOSED. c.closeMailForever fires only that event.
+local function runMailToCompletion(c, lastMailIndex)
+ for _ = 1, 10 do
+  if c.action(lastMailIndex).state == "Complete" then return end
+  c.step()
+ end
+ error("mail lines did not complete; status: " .. tostring(c.status.text))
+end
+
+test("Forever mailbox close (no MAIL_CLOSED) lets SELL run at the next merchant", function()
+ local c = client({ bags = { [0] = { stack(4306, 5), stack(2589, 20), stack(2934, 3), stack(1205, 2) } } })
+ c.fire("MAIL_SHOW")
+ c.import(plan("MAIL 4306 ALL Bob", "MAIL 2589 5 Bob", "SELL 2934 ALL", "SELL 1205 ALL"))
+ runMailToCompletion(c, 2)
+ assert(#c.mails >= 1 and c.action(3).state == "Current")
+ c.closeMailForever()
+ assert(c.state().mailOpen == false)
+ c.fire("MERCHANT_SHOW")
+ assert(c.doNextButton.enabled, "Do Next stays disabled; status: " .. tostring(c.status.text))
+ c.step()
+ assert(c.action(3).state == "Complete" and c.action(4).state == "Complete", tostring(c.status.text))
+ assert(c.count(2934) == 0 and c.count(1205) == 0)
+end)
+
+test("a bank DEPOSIT line is enabled after the Forever mailbox close", function()
+ local c = client({ bags = { [0] = { stack(4306, 5), stack(2589, 20) } } })
+ c.fire("MAIL_SHOW")
+ c.import(plan("MAIL 4306 ALL Bob", "DEPOSIT 2589 20"))
+ runMailToCompletion(c, 1)
+ c.closeMailForever()
+ c.fire("BANKFRAME_OPENED")
+ assert(c.doNextButton.enabled, "Do Next stays disabled; status: " .. tostring(c.status.text))
+ c.step()
+ assert(c.action(2).state == "Complete" and c.count(2589) == 0)
+end)
+
+test("Forever mailbox close with mail attached resets Do Next and reports the items went back", function()
+ local c = client({ bags = { [0] = { stack(4306, 5) } } })
+ c.fire("MAIL_SHOW")
+ c.import(plan("MAIL 4306 ALL Bob"))
+ c.step()
+ assert(c.doNextButton.text == "Send Mail")
+ c.closeMailForever()
+ assert(c.doNextButton.text == "Do Next")
+ assert(has(c.status.text, "Mailbox closed; attached items went back"), tostring(c.status.text))
+ assert(next(c.attach) == nil and #c.mails == 0)
+end)
+
+test("an auto-opened window closes on the Forever mail hide event", function()
+ local c = client()
+ c.frame:Hide()
+ c.fire("MAIL_SHOW")
+ assert(c.frame.shown and c.state().autoOpenedBy == "mailOpen")
+ c.closeMailForever()
+ assert(not c.frame.shown)
+ c.closeMailForever()
+ c.fire("MAIL_CLOSED")
+ assert(not c.frame.shown and c.state().mailOpen == false, "duplicate closes are harmless")
+end)
+
+test("interaction-manager hide for a merchant or banker does not touch mailOpen", function()
+ local c = client()
+ c.fire("MAIL_SHOW")
+ c.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5)
+ c.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 8)
+ assert(c.state().mailOpen == true)
+end)
+
 test("MAIL partial with full bags fails with a clear reason", function()
  local full = { stack(2589, 20) }
  for slot = 2, 4 do full[slot] = stack(4306, 1) end

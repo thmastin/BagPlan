@@ -77,7 +77,8 @@ return function(loadSource)
   env.NUM_BAG_SLOTS = numBagSlots
   env.NUM_REAGENTBAG_SLOTS = 0
   env.ATTACHMENTS_MAX_SEND = 12
-  env.Enum = { BankType = { Character = 0, Guild = 1, Account = 2 }, BagIndex = { ReagentBag = 5 } }
+  env.Enum = { BankType = { Character = 0, Guild = 1, Account = 2 }, BagIndex = { ReagentBag = 5 },
+   PlayerInteractionType = { Merchant = 5, Banker = 8, MailInfo = 17 } }
   env.Constants = { InventoryConstants = { NumBagSlots = numBagSlots, NumReagentBagSlots = 0 } }
   c.minimap = { registered = {}, shown = {} }
   if not config.noLibs then
@@ -300,13 +301,15 @@ return function(loadSource)
    if event == "BANKFRAME_OPENED" then c.bankOpen = true elseif event == "BANKFRAME_CLOSED" then c.bankOpen = false
    elseif event == "MERCHANT_SHOW" then c.merchantOpen = true elseif event == "MERCHANT_CLOSED" then c.merchantOpen = false
    elseif event == "MAIL_SHOW" then c.mailOpen = true
-   elseif event == "MAIL_CLOSED" then
+   elseif event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and ... == 17) then
     c.mailOpen = false
     for _, a in pairs(c.attach) do local item = c.containers[a.bag][a.slot]; if item then item.locked = false end end
     c.attach = {}
    elseif event == "PLAYER_REGEN_DISABLED" then c.combat = true elseif event == "PLAYER_REGEN_ENABLED" then c.combat = false end
    c.eventFrame.scripts.OnEvent(c.eventFrame, event, ...)
   end
+  -- Forever closes the mailbox through the interaction manager only; MAIL_CLOSED never fires.
+  function c.closeMailForever() c.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17) end
   -- Advance time, delivering queued server events, then run OnUpdate.
   function c.tick(seconds)
    local steps = math.floor((seconds or 2) / 0.25)
@@ -341,7 +344,7 @@ return function(loadSource)
   end
   function c.slash(message) env.SlashCmdList.BAGPLAN(message or "") end
   function c.plan() return ns.GetPlan() end
-  function c.state() return { autoOpenedBy = ns.AutoOpenedBy() } end
+  function c.state() return { autoOpenedBy = ns.AutoOpenedBy(), mailOpen = ns.State.mailOpen, bankOpen = ns.State.bankOpen, merchantOpen = ns.State.merchantOpen } end
   function c.action(index) local plan = ns.GetPlan(); return plan and plan.actions[index] end
   function c.count(itemID, bank)
    local total = 0

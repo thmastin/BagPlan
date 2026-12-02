@@ -9,7 +9,7 @@ Covered:
 - **Safety:** nothing executes on import or from events (including auto-open), refusal while the bank is closed, Bagnon (BankFrame hidden but `BANKFRAME_OPENED` fired), BankFrame shown without the event, combat, locked stacks, a merchant being open during bank moves, and Skip/Cancel.
 - **Bank and merchant batches:** every runnable DEPOSIT/WITHDRAW whole stack in one bank click; every runnable SELL stack of any quality in one merchant click; a no-price SELL line left for its own turn and then refused; no split on a click that moved whole stacks, and at most one split per click; locked stacks skipped while the rest move; destination free-slot limits; a batch verification mismatch naming the failing line; single-step (DELETE/split) verification failure.
 - **Splits and DELETE:** stack splits into an empty slot, failure when no slot is free, partial SELL, and DELETE refusing non-gray items without CONFIRM.
-- **MAIL:** batching by recipient, the 12-attachment cap, a partial amount split into a bag slot on its own click and then attached as whole stacks (the in-game 1 + 20 stack repro), the exact split stack being attached without a re-split, failure with full bags, soulbound refusal, the Send Mail tab requirement, and `MAIL_FAILED`.
+- **MAIL:** batching by recipient, the 12-attachment cap, a partial amount split into a bag slot on its own click and then attached as whole stacks (the in-game 1 + 20 stack repro), the exact split stack being attached without a re-split, failure with full bags, soulbound refusal, the Send Mail tab requirement, `MAIL_FAILED`, and the Forever mailbox close (`PLAYER_INTERACTION_MANAGER_FRAME_HIDE` MailInfo only, no `MAIL_CLOSED`): SELL and DEPOSIT run afterwards, attached mail resets, the auto-opened window closes, and merchant or banker hide events leave the mailbox state alone.
 - **Window:** paste box border, placeholder and click-to-focus; the box clearing after a successful import and keeping a rejected plan; auto-open with no plan or a finished plan, auto-open with runnable lines only at their window, and auto-close; showing the window when a plan is imported with its window open; manual open overriding auto-close; `/bagplan auto on|off` saved; minimap registration, toggle, tooltip progress and saved hide state; saving the window position.
 
 ## Mutation checks
@@ -51,9 +51,12 @@ Covered:
 | Manual open still auto-closes | Manual-open test |
 | Minimap state not in `BagPlanDB.minimap` | Minimap tests |
 | Minimap toggle does not save hide | `/bagplan minimap` test |
+| Forever mail hide event ignored | Forever mailbox close tests |
+| Interaction-manager hide closes the mailbox for any type | Merchant/banker hide test |
 
 ## In-game checks (not covered by the mock)
 
+- After mailing, close the mailbox, open a vendor (or the bank): Do Next must be clickable without `/reload`, and an auto-opened window must close with the mailbox.
 - Deposit with `UseContainerItem(bag, slot, nil, Enum.BankType.Character, false)` lands in the character bank tabs, including with Bagnon.
 - Checked in game: batched DEPOSIT, WITHDRAW and SELL clicks all went through.
 - Where the client puts a deposited stack: merged into an existing partial stack or in an empty slot. BagPlan's free-space check assumes one or the other per stack.

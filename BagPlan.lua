@@ -1101,7 +1101,7 @@ local eventFrame = CreateFrame("Frame")
 for _, event in ipairs({ "ADDON_LOADED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
     "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_SEND_INFO_UPDATE", "BAG_UPDATE",
     "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "PLAYERBANKSLOTS_CHANGED", "GET_ITEM_INFO_RECEIVED",
-    "UI_ERROR_MESSAGE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    "UI_ERROR_MESSAGE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
     pcall(eventFrame.RegisterEvent, eventFrame, event)
 end
 
@@ -1114,6 +1114,14 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             SetupMinimap()
         end
         return
+    end
+    -- Forever (Mainline family) no longer fires MAIL_CLOSED; the mailbox closes through the
+    -- interaction manager. MAIL_CLOSED stays in OPEN_EVENTS for clients that still fire it, and
+    -- the wasOpen guard below makes a duplicate close harmless.
+    if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+        local mailType = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo or 17
+        if ... ~= mailType then return end
+        event = "MAIL_CLOSED"
     end
     local open = OPEN_EVENTS[event]
     if open then

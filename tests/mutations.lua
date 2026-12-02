@@ -81,6 +81,10 @@ local mutations = {
   "icon:Register(\"BagPlan\", launcher, BagPlanDB.minimap)", "icon:Register(\"BagPlan\", launcher, {})" },
  { "BagPlan.lua", "minimap toggle does not save hide",
   "    BagPlanDB.minimap.hide = not BagPlanDB.minimap.hide", "    local hidden = not BagPlanDB.minimap.hide" },
+ { "BagPlan.lua", "Forever mail hide event ignored (mailbox never closes without MAIL_CLOSED)",
+  "        event = \"MAIL_CLOSED\"", "        return" },
+ { "BagPlan.lua", "interaction-manager hide closes the mailbox for any interaction type",
+  "        if ... ~= mailType then return end", "        local _ = mailType" },
 }
 
 BAGPLAN_EMBEDDED, BAGPLAN_QUIET = true, true
