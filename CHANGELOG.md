@@ -2,6 +2,11 @@
 
 All notable changes to BagPlan are documented here.
 
+## [0.2.2] - 2026-12-01
+
+### Fixed
+- Closing the mailbox is detected on Forever (PLAYER_INTERACTION_MANAGER_FRAME_HIDE MailInfo; MAIL_CLOSED no longer fires), so Do Next works at a merchant or bank after mailing without /reload, and the auto-opened window closes with the mailbox.
+
 ## [0.2.1] - 2026-11-29
 
 ### Changed
